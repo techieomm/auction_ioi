@@ -102,6 +102,11 @@ export default function TeamsPage() {
                         Squad: {squad.length} / {settings?.max_squad_size || 15} (min{' '}
                         {settings?.min_squad_size || 11})
                       </span>
+                      {team.captain_name && (
+                        <div style={{ fontSize: '0.82rem', color: 'var(--cpl-gold)', marginTop: 2 }}>
+                          Captain: <strong>{team.captain_name}</strong>
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="cpl-purse-meta">
@@ -146,6 +151,14 @@ export default function TeamsPage() {
                             <td>{idx + 1}</td>
                             <td>
                               <strong>{p.full_name}</strong>
+                              {(p.is_captain || p.id === team.captain_player_id) && (
+                                <span
+                                  className="badge badge-gold"
+                                  style={{ marginLeft: 6, padding: '1px 6px', fontSize: '0.68rem' }}
+                                >
+                                  C
+                                </span>
+                              )}
                               <div className="muted" style={{ fontSize: '0.76rem' }}>
                                 {[p.department, p.year_of_study].filter(Boolean).join(' • ')}
                               </div>

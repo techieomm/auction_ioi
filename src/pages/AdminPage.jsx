@@ -90,6 +90,7 @@ export default function AdminPage() {
   // Teams & Users
   const [allBudgetInput, setAllBudgetInput] = useState('');
   const [editingTeam, setEditingTeam] = useState(null);
+  const [captainModal, setCaptainModal] = useState(null);
   const [assignEmail, setAssignEmail] = useState('');
   const [assignRole, setAssignRole] = useState('owner');
   const [assignTeamId, setAssignTeamId] = useState('');
@@ -349,6 +350,51 @@ export default function AdminPage() {
       editingTeam.id ? 'Team updated.' : 'Team created.'
     );
     if (res) setEditingTeam(null);
+  };
+
+  const openCaptainModal = (team) => {
+    const existingPlayer = players.find((p) => p.id === team.captain_player_id);
+    setCaptainModal({
+      team,
+      playerId: team.captain_player_id || '',
+      customName: team.captain_name || existingPlayer?.full_name || '',
+      price: existingPlayer?.sold_price ?? 0,
+      lockInSquad: true,
+      search: '',
+    });
+  };
+
+  const handleSaveCaptain = async (e) => {
+    e.preventDefault();
+    if (!captainModal) return;
+    const res = await runRpc(
+      'admin_assign_captain',
+      {
+        p_team_id: captainModal.team.id,
+        p_captain_player_id: captainModal.playerId || null,
+        p_captain_name: captainModal.customName?.trim() || null,
+        p_captain_price: Number(captainModal.price) || 0,
+        p_lock_in_squad: Boolean(captainModal.lockInSquad),
+      },
+      `Captain updated for ${captainModal.team.name}!`
+    );
+    if (res) setCaptainModal(null);
+  };
+
+  const handleClearCaptain = async () => {
+    if (!captainModal) return;
+    const res = await runRpc(
+      'admin_assign_captain',
+      {
+        p_team_id: captainModal.team.id,
+        p_captain_player_id: null,
+        p_captain_name: null,
+        p_captain_price: 0,
+        p_lock_in_squad: false,
+      },
+      `Cleared captain for ${captainModal.team.name}.`
+    );
+    if (res) setCaptainModal(null);
   };
 
   const handleCreateTournament = async (e) => {
@@ -712,17 +758,23 @@ export default function AdminPage() {
 
                           <div className="row-between" style={{ fontSize: '0.78rem' }}>
                             <span className="muted">
+                              Captain:{' '}
+                              <strong style={{ color: t.captain_name ? 'var(--cpl-gold)' : '#fff' }}>
+                                {t.captain_name || 'Unassigned'}
+                              </strong>
+                            </span>
+                            <span className="muted">
                               Max Safe Bid:{' '}
                               <strong style={{ color: 'var(--cpl-volt)' }}>
                                 {formatPoints(reserve.maxSafeBid, currency)}
                               </strong>
                             </span>
-                            <span className="muted">
-                              Owner:{' '}
-                              <strong style={{ color: '#fff' }}>
-                                {owners.length > 0 ? owners.join(', ') : 'Unassigned'}
-                              </strong>
-                            </span>
+                          </div>
+                          <div className="muted" style={{ fontSize: '0.78rem' }}>
+                            Owner Login:{' '}
+                            <strong style={{ color: '#fff' }}>
+                              {owners.length > 0 ? owners.join(', ') : 'Unassigned'}
+                            </strong>
                           </div>
 
                           {squad.length === 0 ? (
@@ -736,6 +788,11 @@ export default function AdminPage() {
                                   <span>
                                     <span className="muted">{idx + 1}.</span>{' '}
                                     <strong>{p.full_name}</strong>{' '}
+                                    {(p.is_captain || p.id === t.captain_player_id) && (
+                                      <span className="badge badge-gold" style={{ padding: '1px 6px', fontSize: '0.68rem' }}>
+                                        C
+                                      </span>
+                                    )}{' '}
                                     <span className="muted">({p.role})</span>
                                   </span>
                                   <span className="cpl-money" style={{ fontSize: '1.05rem' }}>
@@ -747,6 +804,13 @@ export default function AdminPage() {
                           )}
 
                           <div className="row">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              onClick={() => openCaptainModal(t)}
+                            >
+                              {t.captain_name ? 'Change Captain' : '+ Assign Captain'}
+                            </button>
                             <button
                               type="button"
                               className="btn btn-sm"
@@ -1431,14 +1495,29 @@ export default function AdminPage() {
                             />
                           </div>
 
-                          <div className="muted" style={{ fontSize: '0.8rem' }}>
-                            Owner:{' '}
-                            <strong style={{ color: '#fff' }}>
-                              {owners.length > 0 ? owners.join(', ') : 'Not assigned'}
-                            </strong>
+                          <div className="row-between" style={{ fontSize: '0.8rem' }}>
+                            <span className="muted">
+                              Captain:{' '}
+                              <strong style={{ color: t.captain_name ? 'var(--cpl-gold)' : '#fff' }}>
+                                {t.captain_name || 'Not assigned'}
+                              </strong>
+                            </span>
+                            <span className="muted">
+                              Owner Login:{' '}
+                              <strong style={{ color: '#fff' }}>
+                                {owners.length > 0 ? owners.join(', ') : 'Not assigned'}
+                              </strong>
+                            </span>
                           </div>
 
                           <div className="row">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              onClick={() => openCaptainModal(t)}
+                            >
+                              {t.captain_name ? 'Change Captain' : '+ Assign Captain'}
+                            </button>
                             <button
                               type="button"
                               className="btn btn-sm"
@@ -1475,10 +1554,11 @@ export default function AdminPage() {
 
               {/* Assign Team Owners */}
               <section className="card-dark stack">
-                <h2 style={{ margin: 0 }}>Assign Team Owners &amp; Admins</h2>
+                <h2 style={{ margin: 0 }}>Assign Team Owner / Captain Logins (for /team Bidding)</h2>
                 <p className="muted" style={{ margin: 0 }}>
-                  Ask each team owner to create an account on <code>/login</code> first, then link
-                  their email to their team in <strong>{settings?.tournament_name}</strong>.
+                  Use <strong>Assign Captain</strong> on any team card above to set the on-field
+                  Captain before the auction. Here, link a registered login email so that owner/captain
+                  can place live bids on <code>/team</code> in <strong>{settings?.tournament_name}</strong>.
                 </p>
 
                 <form
@@ -1670,6 +1750,14 @@ export default function AdminPage() {
                                 )}
                                 {p.full_name}
                               </strong>
+                              {p.is_captain && (
+                                <span
+                                  className="badge badge-gold"
+                                  style={{ marginLeft: 6, padding: '1px 6px', fontSize: '0.68rem' }}
+                                >
+                                  Captain
+                                </span>
+                              )}
                               <div className="muted" style={{ fontSize: '0.78rem' }}>
                                 {[p.department, p.year_of_study].filter(Boolean).join(' • ')}
                               </div>
@@ -2646,6 +2734,155 @@ export default function AdminPage() {
                   type="button"
                   className="btn"
                   onClick={() => setNewTournamentModal(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================== MODAL: ASSIGN CAPTAIN ======================== */}
+      {captainModal && (
+        <div className="cpl-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="cpl-modal stack">
+            <div className="row">
+              <TeamCrest
+                shortCode={captainModal.team.short_code}
+                colorHex={captainModal.team.color_hex}
+                logoUrl={captainModal.team.logo_url}
+                size="md"
+                title={captainModal.team.name}
+              />
+              <div>
+                <h2 style={{ margin: 0 }}>Assign Captain — {captainModal.team.name}</h2>
+                <span className="muted" style={{ fontSize: '0.84rem' }}>
+                  Purse Left: {formatPoints(captainModal.team.budget_remaining, currency)}
+                </span>
+              </div>
+            </div>
+
+            {teams.length > 0 && !('captain_name' in teams[0]) && (
+              <div className="alert alert-warning">
+                Run <code>supabase/08_team_captains.sql</code> once in your Supabase SQL Editor
+                before saving captains.
+              </div>
+            )}
+
+            <form onSubmit={handleSaveCaptain} className="stack">
+              <div className="field">
+                <label>Search Player from Pool (Optional)</label>
+                <input
+                  className="input"
+                  placeholder="Type player name or department..."
+                  value={captainModal.search}
+                  onChange={(e) =>
+                    setCaptainModal((m) => ({ ...m, search: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label>Select Player as Captain</label>
+                <select
+                  className="select"
+                  value={captainModal.playerId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const chosen = players.find((p) => p.id === nextId);
+                    setCaptainModal((m) => ({
+                      ...m,
+                      playerId: nextId,
+                      customName: chosen ? chosen.full_name : m.customName,
+                    }));
+                  }}
+                >
+                  <option value="">-- Custom Captain Name only (no player link) --</option>
+                  {players
+                    .filter((p) => {
+                      const eligible =
+                        p.auction_status === 'available' ||
+                        p.auction_status === 'unsold' ||
+                        p.id === captainModal.team.captain_player_id ||
+                        (p.auction_status === 'sold' && p.sold_team_id === captainModal.team.id);
+                      if (!eligible) return false;
+                      const q = captainModal.search.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${p.full_name} ${p.department} ${p.role}`.toLowerCase().includes(q);
+                    })
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.full_name} ({p.role}
+                        {p.department ? ` • ${p.department}` : ''}
+                        {p.skill_rating ? ` • ${p.skill_rating}/10` : ''})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="grid-2">
+                <div className="field">
+                  <label>Captain Display Name *</label>
+                  <input
+                    className="input"
+                    required
+                    placeholder="e.g. Rohit Sharma"
+                    value={captainModal.customName}
+                    onChange={(e) =>
+                      setCaptainModal((m) => ({ ...m, customName: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Captain Retention Price ({currency})</label>
+                  <input
+                    type="number"
+                    className="input"
+                    min={0}
+                    disabled={!captainModal.playerId || !captainModal.lockInSquad}
+                    value={captainModal.price}
+                    onChange={(e) =>
+                      setCaptainModal((m) => ({ ...m, price: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+
+              {captainModal.playerId && (
+                <label className="row" style={{ cursor: 'pointer', fontSize: '0.88rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={captainModal.lockInSquad}
+                    onChange={(e) =>
+                      setCaptainModal((m) => ({ ...m, lockInSquad: e.target.checked }))
+                    }
+                  />
+                  <span>
+                    Lock this Captain into <strong>{captainModal.team.name}</strong> squad now
+                    (removes from live bidding pool &amp; deducts retention price above)
+                  </span>
+                </label>
+              )}
+
+              <div className="row">
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  Save Captain
+                </button>
+                {(captainModal.team.captain_name || captainModal.team.captain_player_id) && (
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={busy}
+                    onClick={handleClearCaptain}
+                  >
+                    Clear Captain
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setCaptainModal(null)}
                 >
                   Cancel
                 </button>

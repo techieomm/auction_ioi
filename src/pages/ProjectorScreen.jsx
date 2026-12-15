@@ -278,6 +278,11 @@ export default function ProjectorScreen() {
                     <div style={{ minWidth: 0 }}>
                       <div className="cpl-leader-kicker">Leading Franchise</div>
                       <div className="cpl-leader-name">{leadingTeam.name}</div>
+                      {leadingTeam.captain_name && (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--cpl-gold)' }}>
+                          C: {leadingTeam.captain_name}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="cpl-leader-budget">
@@ -434,7 +439,25 @@ export default function ProjectorScreen() {
                     size="sm"
                     title={team.name}
                   />
-                  <span className="cpl-team-chip-name">{team.name}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <span className="cpl-team-chip-name" style={{ display: 'block' }}>
+                      {team.name}
+                    </span>
+                    {team.captain_name && (
+                      <span
+                        style={{
+                          display: 'block',
+                          fontSize: '0.66rem',
+                          color: 'var(--cpl-gold)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        C: {team.captain_name}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="cpl-team-chip-bottom">
                   <span className="cpl-team-chip-budget">

@@ -204,6 +204,11 @@ export default function TeamOwnerPage() {
                 Owner Paddle • {settings?.tournament_name || 'Live'}
               </span>
               <h2 style={{ margin: '4px 0 0' }}>{myTeam.name}</h2>
+              {myTeam.captain_name && (
+                <div style={{ fontSize: '0.82rem', color: 'var(--cpl-gold)' }}>
+                  Captain: <strong>{myTeam.captain_name}</strong>
+                </div>
+              )}
             </div>
           </div>
 
@@ -350,6 +355,14 @@ export default function TeamOwnerPage() {
                   <tr key={p.id}>
                     <td>
                       <strong>{p.full_name}</strong>
+                      {(p.is_captain || p.id === myTeam.captain_player_id) && (
+                        <span
+                          className="badge badge-gold"
+                          style={{ marginLeft: 6, padding: '1px 6px', fontSize: '0.68rem' }}
+                        >
+                          C
+                        </span>
+                      )}
                     </td>
                     <td>
                       <span className="badge badge-volt">{p.role}</span>

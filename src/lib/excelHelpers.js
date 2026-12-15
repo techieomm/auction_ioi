@@ -145,6 +145,7 @@ export function exportAuctionResults({ teams = [], players = [], contactsMap = {
     return {
       Team: t.name,
       Code: t.short_code,
+      Captain: t.captain_name || '',
       Initial_Budget: t.initial_budget,
       Spent: spent,
       Remaining_Budget: t.budget_remaining,
@@ -155,6 +156,7 @@ export function exportAuctionResults({ teams = [], players = [], contactsMap = {
 
   const allPlayerRows = players.map((p) => ({
     Name: p.full_name,
+    Captain: p.is_captain ? 'Yes' : 'No',
     Role: p.role,
     Marquee: p.is_marquee ? 'Yes' : 'No',
     Skill_Rating: p.skill_rating ?? '',
@@ -196,6 +198,7 @@ export function exportAuctionResults({ teams = [], players = [], contactsMap = {
       .map((p, idx) => ({
         No: idx + 1,
         Name: p.full_name,
+        Captain: p.is_captain || p.id === team.captain_player_id ? 'Yes' : 'No',
         Role: p.role,
         Skill_Rating: p.skill_rating ?? '',
         Legal_Bowling_Action: p.legal_bowling_action || 'N/A',
