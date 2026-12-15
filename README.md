@@ -1,0 +1,16 @@
+# Cricket Auction Platform (Multi-Tournament Edition)
+
+Real-time T20 Player Auction app built with React, Vite, and Supabase.
+
+## Key Features
+- **Multiple Tournaments**: Create, switch, and manage independent tournaments (each with its own teams, purses, players, bids, and live auction stage).
+- **Custom Teams, Logos & Purses**: Create 6 teams (or any count), set custom names, short codes, team colors, upload or link custom team logos, and configure per-team or league-wide purses.
+- **Role-Based Instant Login**: Admins land directly in the **Admin Control Room** (`/admin` Command Overview); Team Owners land directly on their **Owner Bidding Paddle** (`/team`).
+- **Admin Command Overview**: See all teams, logos, remaining purses, max safe bids, assigned owners, bought squads, live bid ticker, and sale logs at a glance.
+- **Big Screen Broadcast (`/screen`)**: 1920×1080 projector display with circular shot clock, team logos, sound effects, gold confetti, and SOLD/UNSOLD stamp.
+- **Excel Import / Export**: Bulk import players and export multi-sheet `.xlsx` auction results.
+
+## Supabase Setup
+1. For a fresh database, run `supabase/01_schema.sql`, `02_rls.sql`, `03_rpcs.sql`, `04_seed.sql`, `05_make_admin.sql` (update with your admin email), and `06_add_form_fields_and_import.sql` in order.
+2. **Important (Existing & New Databases):** Run `supabase/07_multi_tournament_and_logos.sql` in the Supabase SQL Editor to enable multiple tournaments, custom team logos, and per-tournament owner mapping.
+3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env` (for local dev) or Vercel Environment Variables.
