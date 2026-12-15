@@ -1,0 +1,175 @@
+/* ==========================================================================
+   College Premier League — BBL Sports Broadcast Design Tokens (Zero Blue)
+   ========================================================================== */
+
+:root {
+  /* Core Matte Stadium Charcoal Palette (Zero Blue) */
+  --cpl-black: #08090C;
+  --cpl-charcoal: #101218;
+  --cpl-surface: #171922;
+  --cpl-surface-elevated: #20232F;
+  --cpl-surface-deep: #0D0F14;
+
+  /* BBL Broadcast Accents */
+  --cpl-volt: #B4F000;
+  --cpl-volt-dim: rgba(180, 240, 0, 0.16);
+  --cpl-gold: #F5C400;
+  --cpl-gold-bright: #FFE066;
+  --cpl-gold-deep: #B38600;
+  --cpl-magenta: #FF2E7E;
+  --cpl-orange: #FF6B00;
+  --cpl-danger: #FF3B5C;
+  --cpl-success: #10B981;
+
+  /* Text */
+  --cpl-text: #FFFFFF;
+  --cpl-text-muted: #B8BDC9;
+  --cpl-text-dim: #7E8494;
+
+  /* Broadcast Panels (subtle translucent slate + crisp solid fallback) */
+  --panel-bg: rgba(23, 25, 34, 0.88);
+  --panel-bg-dark: rgba(13, 15, 20, 0.94);
+  --panel-border: rgba(255, 255, 255, 0.12);
+  --panel-border-strong: rgba(255, 255, 255, 0.24);
+  --panel-radius: 12px;
+  --panel-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+
+  /* Typography */
+  --font-display: 'Teko', Impact, 'Arial Narrow', sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Motion */
+  --ease-broadcast: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cpl-stage-bg {
+  position: relative;
+  background-color: var(--cpl-black);
+  background-image:
+    radial-gradient(ellipse 45% 32% at 15% 0%, rgba(180, 240, 0, 0.12) 0%, transparent 72%),
+    radial-gradient(ellipse 45% 32% at 85% 0%, rgba(255, 46, 126, 0.12) 0%, transparent 72%),
+    linear-gradient(180deg, #13151C 0%, #0A0B0F 65%, #08090C 100%);
+  color: var(--cpl-text);
+  font-family: var(--font-body);
+}
+
+.cpl-panel {
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+}
+
+.cpl-panel-dark {
+  background: var(--panel-bg-dark);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .cpl-panel {
+    background: #171922;
+  }
+  .cpl-panel-dark {
+    background: #0D0F14;
+  }
+}
+
+.cpl-display-num,
+.cpl-display-title {
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+  line-height: 0.94;
+}
+
+.cpl-money {
+  font-family: var(--font-display);
+  color: var(--cpl-gold);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Broadcast Animations */
+@keyframes cplCardReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cplBidPulse {
+  0% {
+    transform: scale(0.94);
+    filter: brightness(1.3);
+  }
+  50% {
+    transform: scale(1.05);
+    filter: brightness(1.15);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes cplUrgentPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 18px rgba(255, 59, 92, 0.35);
+  }
+  50% {
+    transform: scale(1.03);
+    box-shadow: 0 0 34px rgba(255, 59, 92, 0.65);
+  }
+}
+
+@keyframes cplStampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2) rotate(-12deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.95) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-5deg);
+  }
+}
+
+@keyframes cplOverlayFade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes cplConfettiFall {
+  0% {
+    transform: translate3d(0, -15vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  85% { opacity: 1; }
+  100% {
+    transform: translate3d(var(--drift, 40px), 105vh, 0) rotate(var(--spin, 520deg));
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

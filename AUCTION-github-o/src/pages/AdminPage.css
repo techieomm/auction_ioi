@@ -1,0 +1,115 @@
+/* ==========================================================================
+   Admin Control Room (/admin) — Clean Sidebar Layout (BBL Theme)
+   ========================================================================== */
+
+.cpl-admin-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.cpl-admin-sidebar {
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+}
+
+.cpl-admin-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cpl-text-muted);
+  font-family: var(--font-body);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.cpl-admin-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.cpl-admin-nav-btn.active {
+  background: var(--cpl-volt-dim);
+  border-color: rgba(180, 240, 0, 0.5);
+  color: var(--cpl-volt);
+}
+
+.cpl-admin-content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cpl-admin-live-grid {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cpl-admin-paddle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.cpl-admin-paddle-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border-strong);
+  background: var(--cpl-surface-deep);
+  color: var(--cpl-text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform 0.08s, border-color 0.15s, opacity 0.15s;
+}
+
+.cpl-admin-paddle-btn:hover:not(:disabled) {
+  border-color: var(--cpl-gold);
+}
+
+.cpl-admin-paddle-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.cpl-admin-paddle-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 960px) {
+  .cpl-admin-layout {
+    grid-template-columns: 1fr;
+  }
+  .cpl-admin-sidebar {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .cpl-admin-nav-btn {
+    width: auto;
+    flex: 1 1 auto;
+  }
+  .cpl-admin-live-grid {
+    grid-template-columns: 1fr;
+  }
+}

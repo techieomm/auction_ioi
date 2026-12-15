@@ -1,0 +1,135 @@
+/* ==========================================================================
+   Team Owner Mobile-First Bidding Screen (/team) — BBL Theme (Zero Blue)
+   ========================================================================== */
+
+.cpl-owner-shell {
+  padding-bottom: 118px;
+}
+
+.cpl-owner-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cpl-owner-stat {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--cpl-surface-deep);
+  border: 1px solid var(--panel-border);
+  min-width: 0;
+}
+
+.cpl-owner-stat-lbl {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cpl-text-muted);
+}
+
+.cpl-owner-stat-val {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1;
+  margin-top: 2px;
+}
+
+.cpl-owner-live-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.cpl-owner-bid-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.cpl-owner-current-bid {
+  font-family: var(--font-display);
+  font-size: clamp(3rem, 8vw, 4.4rem);
+  font-weight: 700;
+  line-height: 0.88;
+  color: var(--cpl-gold);
+}
+
+/* Sticky Always-Visible Mobile Bid Dock */
+.cpl-owner-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: rgba(13, 15, 20, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 2px solid rgba(180, 240, 0, 0.45);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.55);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .cpl-owner-dock {
+    background: #0D0F14;
+  }
+}
+
+.cpl-owner-dock-inner {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cpl-owner-dock-info {
+  min-width: 0;
+}
+
+.cpl-owner-dock-bid-btn {
+  flex: 1;
+  max-width: 340px;
+  min-height: 54px;
+  border-radius: 10px;
+  border: 2px solid var(--cpl-gold-bright);
+  background: var(--cpl-gold);
+  color: var(--cpl-black);
+  font-family: var(--font-display);
+  font-size: 1.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(245, 196, 0, 0.3);
+  transition: transform 0.08s, opacity 0.15s;
+}
+
+.cpl-owner-dock-bid-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cpl-owner-dock-bid-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+@media (max-width: 760px) {
+  .cpl-owner-live-grid {
+    grid-template-columns: 1fr;
+  }
+  .cpl-owner-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .cpl-owner-stat-val {
+    font-size: 1.35rem;
+  }
+}

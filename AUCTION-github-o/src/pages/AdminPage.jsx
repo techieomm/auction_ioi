@@ -1,0 +1,1672 @@
+import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { useAuctionData } from '../hooks/useAuctionData';
+import {
+  computeRemainingMs,
+  formatPoints,
+  getNextBidAmount,
+  getTeamReserveInfo,
+} from '../lib/auctionHelpers';
+import {
+  downloadPlayersTemplate,
+  exportAuctionResults,
+  parsePlayersWorkbook,
+} from '../lib/excelHelpers';
+import BroadcastHero from '../components/broadcast/BroadcastHero';
+import TeamCrest from '../components/broadcast/TeamCrest';
+import CircularTimer from '../components/broadcast/CircularTimer';
+import PlayerCoverCard from '../components/broadcast/PlayerCoverCard';
+import { EmptyState, ErrorState, LoadingState } from '../components/broadcast/StatusState';
+import './AdminPage.css';
+
+const TABS = [
+  { id: 'live', label: 'Live Auction' },
+  { id: 'players', label: 'Players & Approvals' },
+  { id: 'teams', label: 'Teams & Budgets' },
+  { id: 'excel', label: 'Excel Import / Export' },
+  { id: 'settings', label: 'Settings' },
+];
+
+export default function AdminPage() {
+  const {
+    loading,
+    error,
+    settings,
+    auctionState,
+    teams,
+    players,
+    contactsMap,
+    profiles,
+    serverOffsetMs,
+    refresh,
+  } = useAuctionData({ includeAdminData: true });
+
+  const [tab, setTab] = useState('live');
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState({ type: '', text: '' });
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  // Live Console Controls
+  const [manualPlayerId, setManualPlayerId] = useState('');
+
+  // Players Filter & Modal
+  const [playerFilter, setPlayerFilter] = useState('all');
+  const [playerSearch, setPlayerSearch] = useState('');
+  const [editingPlayer, setEditingPlayer] = useState(null); // null | player object
+
+  // Teams & Users
+  const [allBudgetInput, setAllBudgetInput] = useState('100000');
+  const [editingTeam, setEditingTeam] = useState(null);
+  const [assignEmail, setAssignEmail] = useState('');
+  const [assignRole, setAssignRole] = useState('owner');
+  const [assignTeamId, setAssignTeamId] = useState('');
+
+  // Excel Import preview
+  const [importPreview, setImportPreview] = useState(null); // { validRows, errors, fileName }
+
+  // Settings Form (synced when editing or clicking Save)
+  const [settingsForm, setSettingsForm] = useState(null);
+
+  // Confirmation Modal for Risky Actions
+  const [confirmModal, setConfirmModal] = useState(null); // { title, body, requireText?, onConfirm }
+  const [confirmTypedText, setConfirmTypedText] = useState('');
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 150);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const currency = settings?.currency_label || 'Pts';
+
+  const currentPlayer = useMemo(
+    () => players.find((p) => p.id === auctionState?.current_player_id) || null,
+    [players, auctionState?.current_player_id]
+  );
+
+  const leadingTeam = useMemo(
+    () => teams.find((t) => t.id === auctionState?.leading_team_id) || null,
+    [teams, auctionState?.leading_team_id]
+  );
+
+  const remainingMs = useMemo(() => {
+    void nowTick;
+    return computeRemainingMs(auctionState, serverOffsetMs);
+  }, [auctionState, serverOffsetMs, nowTick]);
+
+  const nextBid = getNextBidAmount(auctionState, currentPlayer, settings);
+
+  const approvedAvailable = useMemo(
+    () =>
+      players.filter(
+        (p) => p.approval_status === 'approved' && p.auction_status === 'available'
+      ),
+    [players]
+  );
+
+  const unsoldPlayers = useMemo(
+    () => players.filter((p) => p.approval_status === 'approved' && p.auction_status === 'unsold'),
+    [players]
+  );
+
+  const pendingCount = useMemo(
+    () => players.filter((p) => p.approval_status === 'pending').length,
+    [players]
+  );
+
+  const filteredPlayers = useMemo(() => {
+    const q = playerSearch.trim().toLowerCase();
+    return players.filter((p) => {
+      if (playerFilter === 'pending' && p.approval_status !== 'pending') return false;
+      if (playerFilter === 'approved' && p.approval_status !== 'approved') return false;
+      if (playerFilter === 'rejected' && p.approval_status !== 'rejected') return false;
+      if (playerFilter === 'marquee' && !p.is_marquee) return false;
+      if (playerFilter === 'sold' && p.auction_status !== 'sold') return false;
+      if (playerFilter === 'unsold' && p.auction_status !== 'unsold') return false;
+      if (q) {
+        const contact = contactsMap[p.id];
+        const contactStr = `${contact?.phone || ''} ${contact?.email || ''}`;
+        const hay = `${p.full_name} ${p.department} ${p.year_of_study} ${p.role} ${contactStr}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [players, playerFilter, playerSearch, contactsMap]);
+
+  const runRpc = async (fnName, params = {}, successMessage = '') => {
+    setBusy(true);
+    setToast({ type: '', text: '' });
+    try {
+      const { data, error: rpcError } = await supabase.rpc(fnName, params);
+      if (rpcError) throw rpcError;
+      if (successMessage) {
+        setToast({ type: 'success', text: successMessage });
+      }
+      await refresh();
+      return data;
+    } catch (err) {
+      setToast({ type: 'error', text: err.message || 'Action failed.' });
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openConfirm = ({ title, body, requireText = '', dangerLabel = 'Confirm', onConfirm }) => {
+    setConfirmTypedText('');
+    setConfirmModal({ title, body, requireText, dangerLabel, onConfirm });
+  };
+
+  // Start Settings Edit when entering Settings tab
+  const activeSettings = settingsForm || settings;
+  const updateSettingField = (key, value) => {
+    setSettingsForm((prev) => ({ ...(prev || settings), [key]: value }));
+  };
+
+  // Save Player Form
+  const handleSavePlayer = async (e) => {
+    e.preventDefault();
+    if (!editingPlayer) return;
+    const res = await runRpc(
+      'admin_save_player',
+      {
+        p_player_id: editingPlayer.id || null,
+        p_full_name: editingPlayer.full_name,
+        p_department: editingPlayer.department || '',
+        p_year_of_study: editingPlayer.year_of_study || '',
+        p_role: editingPlayer.role || 'Batsman',
+        p_batting_style: editingPlayer.batting_style || '',
+        p_bowling_style: editingPlayer.bowling_style || '',
+        p_base_price: Number(editingPlayer.base_price) || 100,
+        p_approval_status: editingPlayer.approval_status || 'approved',
+        p_phone: editingPlayer.phone || null,
+        p_photo_url: editingPlayer.photo_url || null,
+        p_email: editingPlayer.email || null,
+        p_skill_rating: editingPlayer.skill_rating ? Number(editingPlayer.skill_rating) : null,
+        p_legal_bowling_action: editingPlayer.legal_bowling_action || 'N/A',
+        p_is_marquee: Boolean(editingPlayer.is_marquee),
+      },
+      editingPlayer.id ? 'Player updated.' : 'Player added.'
+    );
+    if (res) setEditingPlayer(null);
+  };
+
+  // Save Team Form
+  const handleSaveTeam = async (e) => {
+    e.preventDefault();
+    if (!editingTeam) return;
+    const res = await runRpc(
+      'admin_save_team',
+      {
+        p_team_id: editingTeam.id || null,
+        p_name: editingTeam.name,
+        p_short_code: editingTeam.short_code,
+        p_color_hex: editingTeam.color_hex || '#F5C04A',
+        p_initial_budget: Number(editingTeam.initial_budget) || 100000,
+        p_budget_remaining: Number(editingTeam.budget_remaining),
+        p_display_order: Number(editingTeam.display_order) || 1,
+      },
+      editingTeam.id ? 'Team updated.' : 'Team created.'
+    );
+    if (res) setEditingTeam(null);
+  };
+
+  // Excel File Select
+  const handleExcelUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setToast({ type: '', text: '' });
+    try {
+      const parsed = await parsePlayersWorkbook(file, settings?.default_base_price || 100);
+      setImportPreview({ ...parsed, fileName: file.name });
+    } catch (err) {
+      setToast({ type: 'error', text: err.message || 'Could not read Excel file.' });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="container">
+        <LoadingState message="Loading Admin Control Room..." />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="container">
+        <ErrorState message={error} onRetry={refresh} />
+      </div>
+    );
+  }
+
+  const totalSec = leadingTeam
+    ? settings?.bid_reset_seconds || 15
+    : settings?.initial_timer_seconds || 30;
+
+  return (
+    <div className="container stack">
+      <BroadcastHero
+        eyebrow="Organizer Control Room"
+        title={settings?.tournament_name || 'College Premier League'}
+        subtitle="Manage players, 8 franchises, live bidding rounds, Excel sheets, and tournament rules."
+        rightContent={
+          <div className="row">
+            <span className="badge badge-gold">Pending Approvals: {pendingCount}</span>
+            <span className="badge badge-volt">Available Pool: {approvedAvailable.length}</span>
+            <span className="badge badge-magenta">Unsold: {unsoldPlayers.length}</span>
+          </div>
+        }
+      />
+
+      {toast.text && (
+        <div className={`alert ${toast.type === 'error' ? 'alert-error' : 'alert-success'}`}>
+          {toast.text}
+        </div>
+      )}
+
+      <div className="cpl-admin-layout">
+        {/* Clean Sidebar */}
+        <aside className="card-dark cpl-admin-sidebar" aria-label="Admin sections">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`cpl-admin-nav-btn ${tab === item.id ? 'active' : ''}`}
+              onClick={() => setTab(item.id)}
+            >
+              <span>{item.label}</span>
+              {item.id === 'players' && pendingCount > 0 && (
+                <span className="badge badge-gold">{pendingCount}</span>
+              )}
+            </button>
+          ))}
+        </aside>
+
+        {/* Main Panel */}
+        <div className="cpl-admin-content">
+          {/* ======================== TAB 1: LIVE AUCTION ======================== */}
+          {tab === 'live' && (
+            <>
+              {/* Start Next Player */}
+              <section className="card-dark stack">
+                <div className="row-between">
+                  <h2 style={{ margin: 0 }}>Round Launcher</h2>
+                  <span
+                    className={`badge ${
+                      auctionState?.status === 'live'
+                        ? 'badge-volt'
+                        : auctionState?.status === 'paused'
+                          ? 'badge-gold'
+                          : ''
+                    }`}
+                  >
+                    State: {auctionState?.status?.toUpperCase() || 'IDLE'}
+                  </span>
+                </div>
+
+                {auctionState?.status === 'idle' ? (
+                  <div className="row">
+                    <select
+                      className="select"
+                      style={{ flex: '1 1 260px' }}
+                      value={manualPlayerId}
+                      onChange={(e) => setManualPlayerId(e.target.value)}
+                    >
+                      <option value="">-- Select next player manually ({approvedAvailable.length} ready) --</option>
+                      {approvedAvailable.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.is_marquee ? '★ ' : ''}
+                          {p.full_name} ({p.role}
+                          {p.skill_rating ? ` • ${p.skill_rating}/10` : ''}
+                          {p.legal_bowling_action && p.legal_bowling_action !== 'N/A'
+                            ? ` • No-Jerk: ${p.legal_bowling_action}`
+                            : ''}
+                          {` • Base ${p.base_price}`})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy || !manualPlayerId}
+                      onClick={() =>
+                        runRpc(
+                          'admin_start_player',
+                          { p_player_id: manualPlayerId, p_random: false },
+                          'Player is now live on the block!'
+                        )
+                      }
+                    >
+                      Start Selected
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-volt"
+                      disabled={busy || approvedAvailable.length === 0}
+                      onClick={() =>
+                        runRpc(
+                          'admin_start_player',
+                          { p_player_id: null, p_random: true },
+                          'Random player is now live!'
+                        )
+                      }
+                    >
+                      Pick Random Player
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        openConfirm({
+                          title: 'Undo Last Sale / Unsold?',
+                          body: 'This will revert the most recent Sold or Unsold decision, refund any deducted team purse, and return the player to the available pool.',
+                          dangerLabel: 'Undo Last Result',
+                          onConfirm: () =>
+                            runRpc('admin_undo_last_outcome', {}, 'Last result undone.'),
+                        })
+                      }
+                    >
+                      Undo Last Sale/Unsold
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row">
+                    {auctionState?.status === 'live' ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={busy}
+                        onClick={() => runRpc('admin_pause_auction', {}, 'Timer paused.')}
+                      >
+                        Pause Timer
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-volt"
+                        disabled={busy}
+                        onClick={() => runRpc('admin_resume_auction', {}, 'Timer resumed.')}
+                      >
+                        Resume Timer
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy || !leadingTeam}
+                      onClick={() => runRpc('admin_undo_last_bid', {}, 'Last bid undone.')}
+                    >
+                      Undo Last Bid
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-success"
+                      disabled={busy || !leadingTeam}
+                      onClick={() =>
+                        runRpc('admin_mark_sold', {}, 'Player marked SOLD!')
+                      }
+                    >
+                      Confirm SOLD ({formatPoints(auctionState?.current_bid, currency)})
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-magenta"
+                      disabled={busy}
+                      onClick={() => runRpc('admin_mark_unsold', {}, 'Player marked UNSOLD.')}
+                    >
+                      Mark UNSOLD
+                    </button>
+
+                    {!leadingTeam && (
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={busy}
+                        onClick={() =>
+                          runRpc('admin_cancel_round', {}, 'Round cancelled; player returned to pool.')
+                        }
+                      >
+                        Cancel Round
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Current Player & Auctioneer Floor Bidding */}
+              {currentPlayer && auctionState?.status !== 'idle' && (
+                <div className="cpl-admin-live-grid">
+                  <PlayerCoverCard player={currentPlayer} currencyLabel={currency} compact />
+
+                  <section className="card-dark stack">
+                    <div className="row-between">
+                      <div>
+                        <div className="muted" style={{ fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                          {leadingTeam ? 'Current Highest Bid' : 'Base Price'}
+                        </div>
+                        <div className="cpl-money" style={{ fontSize: '3.2rem', lineHeight: 0.9 }}>
+                          {formatPoints(auctionState.current_bid, currency)}
+                        </div>
+                        <div style={{ marginTop: 8 }}>
+                          {leadingTeam ? (
+                            <span className="badge badge-gold">
+                              Leading: {leadingTeam.name} ({leadingTeam.short_code})
+                            </span>
+                          ) : (
+                            <span className="badge">No bids yet</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <CircularTimer
+                        remainingMs={remainingMs}
+                        totalSeconds={totalSec}
+                        status={auctionState.status}
+                        size={130}
+                      />
+                    </div>
+
+                    <div>
+                      <h3 style={{ marginBottom: 8 }}>
+                        Auctioneer Floor Bid — Next: {formatPoints(nextBid, currency)}
+                      </h3>
+                      <div className="cpl-admin-paddle-grid">
+                        {teams.map((t) => {
+                          const count = players.filter(
+                            (p) => p.sold_team_id === t.id && p.auction_status === 'sold'
+                          ).length;
+                          const info = getTeamReserveInfo(t, count, settings);
+                          const isLead = leadingTeam?.id === t.id;
+                          const disabled =
+                            busy ||
+                            auctionState.status !== 'live' ||
+                            remainingMs <= 0 ||
+                            isLead ||
+                            info.isFull ||
+                            nextBid > t.budget_remaining ||
+                            nextBid > info.maxSafeBid;
+
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              className="cpl-admin-paddle-btn"
+                              style={{ borderColor: isLead ? t.color_hex : undefined }}
+                              disabled={disabled}
+                              onClick={() =>
+                                runRpc(
+                                  'place_bid',
+                                  { p_team_id: t.id, p_bid_amount: nextBid },
+                                  `Bid ${formatPoints(nextBid, currency)} placed for ${t.name}`
+                                )
+                              }
+                            >
+                              <div className="row-between" style={{ width: '100%' }}>
+                                <span className="row" style={{ gap: 8 }}>
+                                  <TeamCrest
+                                    shortCode={t.short_code}
+                                    colorHex={t.color_hex}
+                                    size="sm"
+                                  />
+                                  <strong>{t.name}</strong>
+                                </span>
+                                <span className="muted" style={{ fontSize: '0.76rem' }}>
+                                  {count}/{settings?.max_squad_size || 15}
+                                </span>
+                              </div>
+                              <div className="row-between" style={{ width: '100%', fontSize: '0.8rem' }}>
+                                <span className="cpl-money" style={{ fontSize: '1.15rem' }}>
+                                  {Number(t.budget_remaining).toLocaleString('en-IN')}
+                                </span>
+                                <span className="muted">
+                                  {isLead
+                                    ? 'LEADING'
+                                    : info.isFull
+                                      ? 'FULL'
+                                      : nextBid > info.maxSafeBid
+                                        ? 'MAX RESERVE'
+                                        : `Bid ${nextBid}`}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {/* Unsold Pool & Reset Zone */}
+              <div className="grid-2">
+                <section className="card-dark stack">
+                  <div className="row-between">
+                    <h3 style={{ margin: 0 }}>Unsold Pool ({unsoldPlayers.length})</h3>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-volt"
+                      disabled={busy || unsoldPlayers.length === 0}
+                      onClick={() =>
+                        openConfirm({
+                          title: 'Re-auction All Unsold Players?',
+                          body: `This will move all ${unsoldPlayers.length} unsold player(s) back to the available pool.`,
+                          dangerLabel: 'Re-open All',
+                          onConfirm: () =>
+                            runRpc(
+                              'admin_reauction_unsold',
+                              { p_player_id: null },
+                              'All unsold players moved back to available pool.'
+                            ),
+                        })
+                      }
+                    >
+                      Re-auction All
+                    </button>
+                  </div>
+                  {unsoldPlayers.length === 0 ? (
+                    <p className="muted" style={{ margin: 0 }}>
+                      No unsold players right now.
+                    </p>
+                  ) : (
+                    <div className="stack">
+                      {unsoldPlayers.map((p) => (
+                        <div key={p.id} className="row-between">
+                          <span>
+                            <strong>{p.full_name}</strong>{' '}
+                            <span className="muted">({p.role})</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={busy}
+                            onClick={() =>
+                              runRpc(
+                                'admin_reauction_unsold',
+                                { p_player_id: p.id },
+                                `${p.full_name} returned to available pool.`
+                              )
+                            }
+                          >
+                            Re-open
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section
+                  className="card-dark stack"
+                  style={{ borderColor: 'rgba(255, 59, 92, 0.45)' }}
+                >
+                  <h3 style={{ margin: 0, color: '#FF8FA3' }}>Danger Zone</h3>
+                  <p className="muted" style={{ margin: 0 }}>
+                    Resetting the auction clears all bids, sales, and unsold marks, and restores every
+                    team&apos;s purse to its initial budget. Player profiles remain saved.
+                  </p>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={busy}
+                      onClick={() =>
+                        openConfirm({
+                          title: 'Reset Entire Auction?',
+                          body: 'Type RESET AUCTION below to confirm resetting all bids, sales, and team budgets.',
+                          requireText: 'RESET AUCTION',
+                          dangerLabel: 'Reset Everything',
+                          onConfirm: () =>
+                            runRpc(
+                              'admin_reset_auction',
+                              { p_confirmation: 'RESET AUCTION' },
+                              'Auction reset complete.'
+                            ),
+                        })
+                      }
+                    >
+                      Reset Auction
+                    </button>
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+
+          {/* ======================== TAB 2: PLAYERS & APPROVALS ======================== */}
+          {tab === 'players' && (
+            <section className="card-dark stack">
+              <div className="row-between">
+                <h2 style={{ margin: 0 }}>Players & Registrations</h2>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() =>
+                    setEditingPlayer({
+                      id: null,
+                      full_name: '',
+                      department: '',
+                      year_of_study: '1st Year',
+                      role: 'Batsman',
+                      batting_style: 'Right-hand',
+                      bowling_style: 'None',
+                      base_price: settings?.default_base_price || 100,
+                      approval_status: 'approved',
+                      phone: '',
+                      email: '',
+                      skill_rating: 8,
+                      legal_bowling_action: 'N/A',
+                      is_marquee: false,
+                    })
+                  }
+                >
+                  + Add Player
+                </button>
+              </div>
+
+              <div className="row-between">
+                <div className="row">
+                  {[
+                    ['pending', `Pending (${pendingCount})`],
+                    ['approved', 'Approved'],
+                    ['marquee', `Marquee (${players.filter((p) => p.is_marquee).length})`],
+                    ['rejected', 'Rejected'],
+                    ['sold', 'Sold'],
+                    ['unsold', 'Unsold'],
+                    ['all', `All (${players.length})`],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`btn btn-sm ${playerFilter === key ? 'btn-volt' : ''}`}
+                      onClick={() => setPlayerFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  className="input"
+                  style={{ maxWidth: 260 }}
+                  placeholder="Search name, dept, email, phone..."
+                  value={playerSearch}
+                  onChange={(e) => setPlayerSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Player</th>
+                      <th>Role &amp; Skill</th>
+                      <th>Bowling Action</th>
+                      <th>Contact (Admin)</th>
+                      <th>Base</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPlayers.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 24 }}>
+                          No players match this filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPlayers.map((p) => {
+                        const contact = contactsMap[p.id] || {};
+                        return (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>
+                              {p.is_marquee && (
+                                <span style={{ color: 'var(--cpl-gold)', marginRight: 5 }}>★</span>
+                              )}
+                              {p.full_name}
+                            </strong>
+                            <div className="muted" style={{ fontSize: '0.78rem' }}>
+                              {[p.department, p.year_of_study].filter(Boolean).join(' • ')}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="row" style={{ gap: 6 }}>
+                              <span className="badge badge-volt">{p.role}</span>
+                              {p.skill_rating && (
+                                <span className="badge badge-gold">{p.skill_rating}/10</span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                p.legal_bowling_action === 'Yes'
+                                  ? 'badge-green'
+                                  : p.legal_bowling_action === 'No'
+                                    ? 'badge-magenta'
+                                    : ''
+                              }`}
+                            >
+                              {p.legal_bowling_action || 'N/A'}
+                            </span>
+                          </td>
+                          <td style={{ fontSize: '0.8rem' }}>
+                            {contact.email && <div>{contact.email}</div>}
+                            {contact.phone && <div className="muted">{contact.phone}</div>}
+                            {!contact.email && !contact.phone && '—'}
+                          </td>
+                          <td>
+                            <span className="cpl-money" style={{ fontSize: '1.2rem' }}>
+                              {p.base_price}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                p.approval_status === 'approved'
+                                  ? 'badge-green'
+                                  : p.approval_status === 'rejected'
+                                    ? 'badge-red'
+                                    : 'badge-gold'
+                              }`}
+                            >
+                              {p.approval_status}
+                            </span>{' '}
+                            <span className="badge">{p.auction_status}</span>
+                          </td>
+                          <td>
+                            <div className="row">
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${p.is_marquee ? 'btn-primary' : ''}`}
+                                disabled={busy}
+                                onClick={() =>
+                                  runRpc(
+                                    'admin_toggle_marquee',
+                                    { p_player_id: p.id, p_is_marquee: !p.is_marquee },
+                                    p.is_marquee
+                                      ? `${p.full_name} removed from Marquee.`
+                                      : `${p.full_name} marked as ★ Marquee!`
+                                  )
+                                }
+                              >
+                                {p.is_marquee ? '★ Marquee' : '☆ Marquee'}
+                              </button>
+                              {p.approval_status !== 'approved' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-success"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    runRpc(
+                                      'admin_review_player',
+                                      { p_player_id: p.id, p_approval_status: 'approved' },
+                                      `${p.full_name} approved.`
+                                    )
+                                  }
+                                >
+                                  Approve
+                                </button>
+                              )}
+                              {p.approval_status === 'pending' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-danger"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    runRpc(
+                                      'admin_review_player',
+                                      { p_player_id: p.id, p_approval_status: 'rejected' },
+                                      `${p.full_name} rejected.`
+                                    )
+                                  }
+                                >
+                                  Reject
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() =>
+                                  setEditingPlayer({
+                                    ...p,
+                                    phone: contact.phone || '',
+                                    email: contact.email || '',
+                                  })
+                                }
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                onClick={() =>
+                                  openConfirm({
+                                    title: `Delete ${p.full_name}?`,
+                                    body: 'This permanently deletes the player record.',
+                                    dangerLabel: 'Delete Player',
+                                    onConfirm: () =>
+                                      runRpc(
+                                        'admin_delete_player',
+                                        { p_player_id: p.id },
+                                        `${p.full_name} deleted.`
+                                      ),
+                                  })
+                                }
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* ======================== TAB 3: TEAMS & BUDGETS ======================== */}
+          {tab === 'teams' && (
+            <>
+              <section className="card-dark stack">
+                <div className="row-between">
+                  <div>
+                    <h2 style={{ margin: 0 }}>Franchise Budgets & Teams</h2>
+                    <p className="muted" style={{ margin: 0 }}>
+                      Create, customize, or set equal budgets for all 8 franchises.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      setEditingTeam({
+                        id: null,
+                        name: '',
+                        short_code: '',
+                        color_hex: '#F5C04A',
+                        initial_budget: settings?.default_budget || 100000,
+                        budget_remaining: settings?.default_budget || 100000,
+                        display_order: teams.length + 1,
+                      })
+                    }
+                  >
+                    + Add Team
+                  </button>
+                </div>
+
+                <div className="row">
+                  <input
+                    type="number"
+                    className="input"
+                    style={{ maxWidth: 220 }}
+                    value={allBudgetInput}
+                    onChange={(e) => setAllBudgetInput(e.target.value)}
+                    min={100}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-volt"
+                    disabled={busy}
+                    onClick={() =>
+                      openConfirm({
+                        title: 'Apply Budget to All Teams?',
+                        body: `Sets initial budget of every team to ${allBudgetInput} ${currency} and recalculates remaining budget after current sales.`,
+                        dangerLabel: 'Apply Budget',
+                        onConfirm: () =>
+                          runRpc(
+                            'admin_apply_budget_to_all',
+                            { p_budget: Number(allBudgetInput) },
+                            'Updated budgets for all teams.'
+                          ),
+                      })
+                    }
+                  >
+                    Apply Budget to All Teams
+                  </button>
+                </div>
+
+                {teams.length === 0 ? (
+                  <EmptyState
+                    title="No Teams Created Yet"
+                    description="Create your 8 teams with their own names, short codes, colors, and budgets."
+                    action={
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() =>
+                          setEditingTeam({
+                            id: null,
+                            name: '',
+                            short_code: '',
+                            color_hex: '#F5C400',
+                            initial_budget: settings?.default_budget || 100000,
+                            budget_remaining: settings?.default_budget || 100000,
+                            display_order: 1,
+                          })
+                        }
+                      >
+                        + Create First Team
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div className="grid-2">
+                  {teams.map((t) => {
+                    const count = players.filter(
+                      (p) => p.sold_team_id === t.id && p.auction_status === 'sold'
+                    ).length;
+                    return (
+                      <div
+                        key={t.id}
+                        className="card stack"
+                        style={{
+                          borderColor: `${t.color_hex}66`,
+                          boxShadow: `inset 0 2px 0 ${t.color_hex}`,
+                        }}
+                      >
+                        <div className="row-between">
+                          <div className="row">
+                            <TeamCrest
+                              shortCode={t.short_code}
+                              colorHex={t.color_hex}
+                              size="md"
+                            />
+                            <div>
+                              <h3 style={{ margin: 0 }}>{t.name}</h3>
+                              <span className="muted" style={{ fontSize: '0.8rem' }}>
+                                Code: {t.short_code} • Squad: {count}
+                              </span>
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right' }}>
+                            <div className="cpl-money" style={{ fontSize: '1.5rem' }}>
+                              {formatPoints(t.budget_remaining, currency)}
+                            </div>
+                            <div className="muted" style={{ fontSize: '0.75rem' }}>
+                              of {Number(t.initial_budget).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="row">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setEditingTeam({ ...t })}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() =>
+                              openConfirm({
+                                title: `Delete ${t.name}?`,
+                                body: 'Only teams with zero sold players can be deleted.',
+                                dangerLabel: 'Delete Team',
+                                onConfirm: () =>
+                                  runRpc(
+                                    'admin_delete_team',
+                                    { p_team_id: t.id },
+                                    `${t.name} deleted.`
+                                  ),
+                              })
+                            }
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  </div>
+                )}
+              </section>
+
+              {/* Assign Team Owners */}
+              <section className="card-dark stack">
+                <h2 style={{ margin: 0 }}>Assign Team Owners & Admins</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  Ask each team owner to create an account on <code>/login</code> first, then link their
+                  email to their franchise here.
+                </p>
+
+                <form
+                  className="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runRpc(
+                      'admin_assign_user_role',
+                      {
+                        p_email: assignEmail,
+                        p_role: assignRole,
+                        p_team_id: assignRole === 'owner' ? assignTeamId || null : null,
+                      },
+                      `Updated role for ${assignEmail}.`
+                    );
+                  }}
+                >
+                  <input
+                    type="email"
+                    className="input"
+                    style={{ flex: '1 1 220px' }}
+                    required
+                    placeholder="owner@college.edu"
+                    value={assignEmail}
+                    onChange={(e) => setAssignEmail(e.target.value)}
+                  />
+                  <select
+                    className="select"
+                    style={{ maxWidth: 150 }}
+                    value={assignRole}
+                    onChange={(e) => setAssignRole(e.target.value)}
+                  >
+                    <option value="owner">Team Owner</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                  {assignRole === 'owner' && (
+                    <select
+                      className="select"
+                      style={{ flex: '1 1 200px' }}
+                      required
+                      value={assignTeamId}
+                      onChange={(e) => setAssignTeamId(e.target.value)}
+                    >
+                      <option value="">-- Select Team --</option>
+                      {teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    Assign
+                  </button>
+                </form>
+
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Assigned Team</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {profiles.map((pr) => {
+                        const t = teams.find((tm) => tm.id === pr.team_id);
+                        return (
+                          <tr key={pr.id}>
+                            <td>{pr.email}</td>
+                            <td>
+                              <span
+                                className={`badge ${
+                                  pr.role === 'admin' ? 'badge-gold' : 'badge-volt'
+                                }`}
+                              >
+                                {pr.role}
+                              </span>
+                            </td>
+                            <td>{t ? t.name : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+
+          {/* ======================== TAB 4: EXCEL IMPORT / EXPORT ======================== */}
+          {tab === 'excel' && (
+            <div className="grid-2">
+              <section className="card-dark stack">
+                <h2 style={{ margin: 0 }}>Import Players from Excel</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  Powered by official SheetJS. Download the sample spreadsheet, fill in your ~120
+                  players, and upload it here.
+                </p>
+                <div className="row">
+                  <button type="button" className="btn" onClick={downloadPlayersTemplate}>
+                    Download .xlsx Template
+                  </button>
+                  <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
+                    Upload .xlsx / .csv
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      style={{ display: 'none' }}
+                      onChange={handleExcelUpload}
+                    />
+                  </label>
+                </div>
+
+                {importPreview && (
+                  <div className="card stack">
+                    <strong>
+                      File: {importPreview.fileName} — {importPreview.validRows.length} valid player(s)
+                    </strong>
+                    {importPreview.errors.length > 0 && (
+                      <div className="alert alert-warning">
+                        {importPreview.errors.slice(0, 5).join(' | ')}
+                      </div>
+                    )}
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn-success"
+                        disabled={busy || importPreview.validRows.length === 0}
+                        onClick={async () => {
+                          const count = await runRpc(
+                            'admin_import_players',
+                            { p_players: importPreview.validRows },
+                            `Imported ${importPreview.validRows.length} players!`
+                          );
+                          if (count !== null) setImportPreview(null);
+                        }}
+                      >
+                        Confirm Import ({importPreview.validRows.length})
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setImportPreview(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <section className="card-dark stack">
+                <h2 style={{ margin: 0 }}>Export Auction Results</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  Downloads a multi-sheet Excel workbook with Team Summary, All Players, Unsold list,
+                  and one sheet per franchise squad.
+                </p>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-volt"
+                    onClick={() =>
+                      exportAuctionResults({ teams, players, contactsMap, settings })
+                    }
+                  >
+                    Export Results (.xlsx)
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ======================== TAB 5: SETTINGS ======================== */}
+          {tab === 'settings' && activeSettings && (
+            <section className="card-dark stack">
+              <h2 style={{ margin: 0 }}>Event & Bidding Rules</h2>
+              <form
+                className="stack"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const res = await runRpc(
+                    'admin_update_settings',
+                    {
+                      p_tournament_name: activeSettings.tournament_name,
+                      p_currency_label: activeSettings.currency_label,
+                      p_default_budget: Number(activeSettings.default_budget),
+                      p_min_squad_size: Number(activeSettings.min_squad_size),
+                      p_max_squad_size: Number(activeSettings.max_squad_size),
+                      p_default_base_price: Number(activeSettings.default_base_price),
+                      p_increment_threshold: Number(activeSettings.increment_threshold),
+                      p_increment_low: Number(activeSettings.increment_low),
+                      p_increment_high: Number(activeSettings.increment_high),
+                      p_initial_timer_seconds: Number(activeSettings.initial_timer_seconds),
+                      p_bid_reset_seconds: Number(activeSettings.bid_reset_seconds),
+                      p_allow_owner_bidding: Boolean(activeSettings.allow_owner_bidding),
+                    },
+                    'Tournament settings saved!'
+                  );
+                  if (res) setSettingsForm(null);
+                }}
+              >
+                <div className="grid-2">
+                  <div className="field">
+                    <label>Tournament Name</label>
+                    <input
+                      className="input"
+                      value={activeSettings.tournament_name}
+                      onChange={(e) => updateSettingField('tournament_name', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Currency / Unit Label</label>
+                    <input
+                      className="input"
+                      value={activeSettings.currency_label}
+                      onChange={(e) => updateSettingField('currency_label', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Default Team Budget</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.default_budget}
+                      onChange={(e) => updateSettingField('default_budget', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Default Base Price</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.default_base_price}
+                      onChange={(e) => updateSettingField('default_base_price', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Min Squad Size</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.min_squad_size}
+                      onChange={(e) => updateSettingField('min_squad_size', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Max Squad Size</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.max_squad_size}
+                      onChange={(e) => updateSettingField('max_squad_size', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Increment Threshold (e.g. 500)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.increment_threshold}
+                      onChange={(e) => updateSettingField('increment_threshold', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Increment Below Threshold (e.g. 50)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.increment_low}
+                      onChange={(e) => updateSettingField('increment_low', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Increment At/Above Threshold (e.g. 100)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.increment_high}
+                      onChange={(e) => updateSettingField('increment_high', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Initial Timer (Seconds)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.initial_timer_seconds}
+                      onChange={(e) => updateSettingField('initial_timer_seconds', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Reset Timer After Bid (Seconds)</label>
+                    <input
+                      type="number"
+                      className="input"
+                      value={activeSettings.bid_reset_seconds}
+                      onChange={(e) => updateSettingField('bid_reset_seconds', e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Owner Mobile Bidding (/team)</label>
+                    <select
+                      className="select"
+                      value={activeSettings.allow_owner_bidding ? 'yes' : 'no'}
+                      onChange={(e) =>
+                        updateSettingField('allow_owner_bidding', e.target.value === 'yes')
+                      }
+                    >
+                      <option value="yes">Enabled (Owners can bid from phones)</option>
+                      <option value="no">Disabled (Auctioneer enters bids only)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    Save Settings
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* ======================== MODAL: EDIT / ADD PLAYER ======================== */}
+      {editingPlayer && (
+        <div className="cpl-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="cpl-modal stack">
+            <h2 style={{ margin: 0 }}>{editingPlayer.id ? 'Edit Player' : 'Add Player'}</h2>
+            <form onSubmit={handleSavePlayer} className="stack">
+              <div className="grid-2">
+                <div className="field">
+                  <label>Full Name *</label>
+                  <input
+                    className="input"
+                    required
+                    value={editingPlayer.full_name}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, full_name: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>College Email (Admin only)</label>
+                  <input
+                    type="email"
+                    className="input"
+                    value={editingPlayer.email || ''}
+                    onChange={(e) => setEditingPlayer((p) => ({ ...p, email: e.target.value }))}
+                  />
+                </div>
+                <div className="field">
+                  <label>Phone (Admin only)</label>
+                  <input
+                    className="input"
+                    value={editingPlayer.phone || ''}
+                    onChange={(e) => setEditingPlayer((p) => ({ ...p, phone: e.target.value }))}
+                  />
+                </div>
+                <div className="field">
+                  <label>Skill Rating (1–10)</label>
+                  <select
+                    className="select"
+                    value={editingPlayer.skill_rating || ''}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, skill_rating: e.target.value }))
+                    }
+                  >
+                    <option value="">Unrated</option>
+                    {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
+                      <option key={n} value={n}>
+                        {n} / 10
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Clean Bowling Action (No jerk &le;15&deg;)</label>
+                  <select
+                    className="select"
+                    value={editingPlayer.legal_bowling_action || 'N/A'}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, legal_bowling_action: e.target.value }))
+                    }
+                  >
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                    <option value="N/A">N/A</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Department</label>
+                  <input
+                    className="input"
+                    value={editingPlayer.department || ''}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, department: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Year</label>
+                  <input
+                    className="input"
+                    value={editingPlayer.year_of_study || ''}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, year_of_study: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Category</label>
+                  <select
+                    className="select"
+                    value={editingPlayer.role}
+                    onChange={(e) => setEditingPlayer((p) => ({ ...p, role: e.target.value }))}
+                  >
+                    <option value="Batsman">Batsman</option>
+                    <option value="Bowler">Bowler</option>
+                    <option value="All-rounder">All-rounder</option>
+                    <option value="Wicketkeeper">Wicketkeeper</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Base Price</label>
+                  <input
+                    type="number"
+                    className="input"
+                    value={editingPlayer.base_price}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, base_price: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Batting Style</label>
+                  <input
+                    className="input"
+                    value={editingPlayer.batting_style || ''}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, batting_style: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Bowling Style</label>
+                  <input
+                    className="input"
+                    value={editingPlayer.bowling_style || ''}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, bowling_style: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label>Approval Status</label>
+                  <select
+                    className="select"
+                    value={editingPlayer.approval_status}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, approval_status: e.target.value }))
+                    }
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Marquee Player</label>
+                  <select
+                    className="select"
+                    value={editingPlayer.is_marquee ? 'yes' : 'no'}
+                    onChange={(e) =>
+                      setEditingPlayer((p) => ({ ...p, is_marquee: e.target.value === 'yes' }))
+                    }
+                  >
+                    <option value="no">Regular Player</option>
+                    <option value="yes">★ Marquee Player</option>
+                  </select>
+                </div>
+              </div>
+              <div className="row">
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  Save Player
+                </button>
+                <button type="button" className="btn" onClick={() => setEditingPlayer(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================== MODAL: EDIT / ADD TEAM ======================== */}
+      {editingTeam && (
+        <div className="cpl-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="cpl-modal stack">
+            <h2 style={{ margin: 0 }}>{editingTeam.id ? 'Edit Team' : 'Add Team'}</h2>
+            <form onSubmit={handleSaveTeam} className="stack">
+              <div className="grid-2">
+                <div className="field">
+                  <label>Team Name *</label>
+                  <input
+                    className="input"
+                    required
+                    value={editingTeam.name}
+                    onChange={(e) => setEditingTeam((t) => ({ ...t, name: e.target.value }))}
+                  />
+                </div>
+                <div className="field">
+                  <label>Short Code * (2-3 letters)</label>
+                  <input
+                    className="input"
+                    required
+                    maxLength={4}
+                    value={editingTeam.short_code}
+                    onChange={(e) =>
+                      setEditingTeam((t) => ({ ...t, short_code: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Team Color</label>
+                  <input
+                    type="color"
+                    className="input"
+                    style={{ height: 44, padding: 4 }}
+                    value={editingTeam.color_hex}
+                    onChange={(e) => setEditingTeam((t) => ({ ...t, color_hex: e.target.value }))}
+                  />
+                </div>
+                <div className="field">
+                  <label>Display Order</label>
+                  <input
+                    type="number"
+                    className="input"
+                    value={editingTeam.display_order}
+                    onChange={(e) =>
+                      setEditingTeam((t) => ({ ...t, display_order: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Initial Budget</label>
+                  <input
+                    type="number"
+                    className="input"
+                    value={editingTeam.initial_budget}
+                    onChange={(e) =>
+                      setEditingTeam((t) => ({ ...t, initial_budget: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Remaining Budget</label>
+                  <input
+                    type="number"
+                    className="input"
+                    value={editingTeam.budget_remaining}
+                    onChange={(e) =>
+                      setEditingTeam((t) => ({ ...t, budget_remaining: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+              <div className="row">
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  Save Team
+                </button>
+                <button type="button" className="btn" onClick={() => setEditingTeam(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================== MODAL: RISKY ACTION CONFIRMATION ======================== */}
+      {confirmModal && (
+        <div className="cpl-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="cpl-modal stack">
+            <h2 style={{ margin: 0, color: '#FF8FA3' }}>{confirmModal.title}</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              {confirmModal.body}
+            </p>
+            {confirmModal.requireText && (
+              <div className="field">
+                <label>Type {confirmModal.requireText} to proceed</label>
+                <input
+                  className="input"
+                  value={confirmTypedText}
+                  onChange={(e) => setConfirmTypedText(e.target.value)}
+                  placeholder={confirmModal.requireText}
+                />
+              </div>
+            )}
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={
+                  busy ||
+                  (Boolean(confirmModal.requireText) &&
+                    confirmTypedText.trim() !== confirmModal.requireText)
+                }
+                onClick={async () => {
+                  const fn = confirmModal.onConfirm;
+                  setConfirmModal(null);
+                  await fn();
+                }}
+              >
+                {confirmModal.dangerLabel}
+              </button>
+              <button type="button" className="btn" onClick={() => setConfirmModal(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
