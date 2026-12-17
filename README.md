@@ -14,3 +14,19 @@ Real-time T20 Player Auction app built with React, Vite, and Supabase.
 1. For a fresh database, run `supabase/01_schema.sql`, `02_rls.sql`, `03_rpcs.sql`, `04_seed.sql`, `05_make_admin.sql` (update with your admin email), and `06_add_form_fields_and_import.sql` in order.
 2. **Important (Existing & New Databases):** Run `supabase/07_multi_tournament_and_logos.sql` and `supabase/08_team_captains.sql` in the Supabase SQL Editor to enable multiple tournaments, custom team logos, per-tournament owner mapping, and pre-auction team captain assignment.
 3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env` (for local dev) or Vercel Environment Variables.
+
+## Re-auction Sold Players + Public Dashboard
+
+1. In Supabase SQL Editor, run `supabase/09_reauction_sold_and_public_dashboard.sql` after the existing `07_multi_tournament_and_logos.sql` migration.
+2. Deploy the updated app. The public dashboard is available at `/dashboard` and does not require login.
+3. In `/admin`, use **Refund & Re-auction Sold** to refund the original sale amounts to teams and return all sold players to the available pool. The action is blocked while an auction round is active and requires typing `REFUND AND RE-AUCTION`.
+
+Previous bid rows and auction log rows are retained for audit/history. Previous sold log entries are marked undone so they no longer appear as current sales.
+
+## Re-auction Sold Players + Public Dashboard
+
+1. In Supabase SQL Editor, run `supabase/09_reauction_sold_and_public_dashboard.sql` after the existing `07_multi_tournament_and_logos.sql` migration.
+2. Deploy the updated app. The public dashboard is available at `/dashboard` and does not require login.
+3. In `/admin`, use **Refund & Re-auction Sold** to refund the original sale amounts to teams and return all sold players to the available pool. The action is blocked while an auction round is active and requires typing `REFUND AND RE-AUCTION`.
+
+Previous bid rows and auction log rows are retained for audit/history. Previous sold log entries are marked undone so they no longer appear as current sales.

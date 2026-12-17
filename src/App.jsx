@@ -10,6 +10,7 @@ import RegisterPage from './pages/RegisterPage';
 import TeamOwnerPage from './pages/TeamOwnerPage';
 import ProjectorScreen from './pages/ProjectorScreen';
 import TeamsPage from './pages/TeamsPage';
+import DashboardPage from './pages/DashboardPage';
 
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 
@@ -50,6 +51,7 @@ export default function App() {
               />
               <Route path="/screen" element={<ProjectorScreen />} />
               <Route path="/teams" element={<TeamsPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
             </Routes>
           </main>
         </div>

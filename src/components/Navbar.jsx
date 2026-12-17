@@ -40,6 +40,9 @@ export default function Navbar() {
           <NavLink to="/teams" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             Teams
           </NavLink>
+          <NavLink to="/dashboard" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            Dashboard
+          </NavLink>
           <NavLink to="/team" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             Owner Bid
           </NavLink>

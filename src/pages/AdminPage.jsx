@@ -1209,6 +1209,27 @@ export default function AdminPage() {
                       Re-auction All
                     </button>
                   </div>
+                  <div className="divider" />
+                  <div className="row-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+                    <div>
+                      <strong>Re-auction Previously Sold Players ({soldPlayers.length})</strong>
+                      <p className="muted" style={{ margin: '4px 0 0', fontSize: '.82rem' }}>Refunds each team, returns sold players to the available pool, and preserves the old bidding history.</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      disabled={busy || soldPlayers.length === 0 || auctionState?.status !== 'idle'}
+                      onClick={() => openConfirm({
+                        title: 'Refund & Re-auction All Sold Players?',
+                        body: `This will refund the original sale amount for ${soldPlayers.length} sold player(s), return them to the available pool, and keep their old bid records as history. Teams can bid again.`,
+                        requireText: 'REFUND AND RE-AUCTION',
+                        dangerLabel: 'Refund & Re-auction',
+                        onConfirm: () => runRpc('admin_reauction_sold', withTournament({}), 'All sold players returned to the pool and team purses refunded.'),
+                      })}
+                    >
+                      Refund & Re-auction Sold
+                    </button>
+                  </div>
                   {unsoldPlayers.length === 0 ? (
                     <p className="muted" style={{ margin: 0 }}>
                       No unsold players right now.
