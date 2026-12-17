@@ -1195,13 +1195,13 @@ export default function AdminPage() {
                       onClick={() =>
                         openConfirm({
                           title: 'Re-auction All Unsold Players?',
-                          body: `This will move all ${unsoldPlayers.length} unsold player(s) back to the available pool.`,
+                          body: `This will move all ${unsoldPlayers.length} unsold player(s) into the available bidding pool.`,
                           dangerLabel: 'Re-open All',
                           onConfirm: () =>
                             runRpc(
                               'admin_reauction_unsold',
                               withTournament({ p_player_id: null }),
-                              'All unsold players moved back to available pool.'
+                              'All unsold players moved into the available bidding pool.'
                             ),
                         })
                       }
@@ -1221,10 +1221,10 @@ export default function AdminPage() {
                       disabled={busy || soldPlayers.length === 0 || auctionState?.status !== 'idle'}
                       onClick={() => openConfirm({
                         title: 'Refund & Re-auction All Sold Players?',
-                        body: `This will refund the original sale amount for ${soldPlayers.length} sold player(s), return them to the available pool, and keep their old bid records as history. Teams can bid again.`,
+                        body: `This will refund the original sale amount for ${soldPlayers.length} sold player(s), move them into the Unsold Pool, and keep their old bid records as history. You can then re-auction them from the Unsold Pool.`,
                         requireText: 'REFUND AND RE-AUCTION',
                         dangerLabel: 'Refund & Re-auction',
-                        onConfirm: () => runRpc('admin_reauction_sold', withTournament({}), 'All sold players returned to the pool and team purses refunded.'),
+                        onConfirm: () => runRpc('admin_reauction_sold', withTournament({}), 'All sold players moved to the Unsold Pool and team purses refunded.'),
                       })}
                     >
                       Refund & Re-auction Sold

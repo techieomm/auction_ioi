@@ -19,7 +19,7 @@ Real-time T20 Player Auction app built with React, Vite, and Supabase.
 
 1. In Supabase SQL Editor, run `supabase/09_reauction_sold_and_public_dashboard.sql` after the existing `07_multi_tournament_and_logos.sql` migration.
 2. Deploy the updated app. The public dashboard is available at `/dashboard` and does not require login.
-3. In `/admin`, use **Refund & Re-auction Sold** to refund the original sale amounts to teams and return all sold players to the available pool. The action is blocked while an auction round is active and requires typing `REFUND AND RE-AUCTION`.
+3. In `/admin`, use **Refund & Re-auction Sold** to refund the original sale amounts to teams and return all sold players to the Unsold Pool. The action is blocked while an auction round is active and requires typing `REFUND AND RE-AUCTION`.
 
 Previous bid rows and auction log rows are retained for audit/history. Previous sold log entries are marked undone so they no longer appear as current sales.
 
@@ -27,6 +27,6 @@ Previous bid rows and auction log rows are retained for audit/history. Previous 
 
 1. In Supabase SQL Editor, run `supabase/09_reauction_sold_and_public_dashboard.sql` after the existing `07_multi_tournament_and_logos.sql` migration.
 2. Deploy the updated app. The public dashboard is available at `/dashboard` and does not require login.
-3. In `/admin`, use **Refund & Re-auction Sold** to refund the original sale amounts to teams and return all sold players to the available pool. The action is blocked while an auction round is active and requires typing `REFUND AND RE-AUCTION`.
+3. In `/admin`, use **Refund & Re-auction Sold** to refund the original sale amounts to teams and return all sold players to the Unsold Pool. The action is blocked while an auction round is active and requires typing `REFUND AND RE-AUCTION`.
 
 Previous bid rows and auction log rows are retained for audit/history. Previous sold log entries are marked undone so they no longer appear as current sales.
